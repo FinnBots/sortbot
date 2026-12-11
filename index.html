@@ -1151,6 +1151,23 @@ html.fb-swipe #padUL,html.fb-swipe #padUR,html.fb-swipe #padDL,html.fb-swipe #pa
 @keyframes fb-coach-in-at{ from{ transform:translateY(10px); } }
 @media (prefers-reduced-motion: reduce){ .fb-coach{ animation:none; transition:none; } }
 </style>
+<script id="fb-pack-visit">
+/* fb-pack-visit v1 — a visitor from the printed colouring pack sees the free game only (2026-12-11).
+   The free robot pack's codes and printed addresses open the game with ?from=qr-print1 … qr-print5, for a child with a
+   grown-up. For that visit the Free / Paid switch is not shown, so nothing on the page leads to a wallet. Every other
+   visitor sees the game as before, and nothing about playing changes. Remembered for this tab only (a reload keeps it).
+   In <head>, ahead of the play counter, which takes the tag out of the address. Applied by apply-pack-visit.js. */
+(function(){
+  try{
+    var on = /[?&]from=qr-print[1-9](?:&|$)/.test(location.search), K = 'fb-pack-visit';
+    try{ if(on) sessionStorage.setItem(K, '1'); else on = sessionStorage.getItem(K) === '1'; }catch(e){}
+    if(!on) return;
+    var s = document.createElement('style');
+    s.textContent = '.modebar,#modeFree,#modePaid{display:none!important}';
+    document.head.appendChild(s);
+  }catch(e){}
+})();
+</script>
 </head>
 <body>
   <div class="wrap">
