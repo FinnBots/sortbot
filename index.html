@@ -108,6 +108,7 @@
   .controls.modepad{gap:10px;flex-wrap:nowrap;justify-content:space-between}
   .modepad .ctl{font-size:14px;letter-spacing:.5px;min-width:120px;height:46px;padding:0 16px;border-radius:999px}
   .modepad .ctl.on{background:var(--electric);color:#fff}
+  .modepad .ctl[hidden]{display:none}
   /* ===== ORIENTATION-AWARE PLAY AREA (JS adds body.is-portrait / .is-landscape from the canvas aspect) =====
      LANDSCAPE games are width-bound → the 1400px .wrap already grows them; nothing extra needed.
      PORTRAIT games are height-bound → the ONLY way to enlarge the canvas is to reclaim vertical chrome,
@@ -1211,6 +1212,7 @@ html.fb-swipe #padUL,html.fb-swipe #padUR,html.fb-swipe #padDL,html.fb-swipe #pa
     <div class="controls modepad" aria-label="Controls">
       <button class="ctl" id="btnUndo" type="button" aria-label="Take the last move back">↶ UNDO</button>
       <button class="ctl" id="btnReset" type="button" aria-label="Put the trays back as the board started">⟲ RESTART BOARD</button>
+      <button class="ctl" id="btnFinish" type="button" aria-label="End the run with the boards sorted so far" hidden>🏁 FINISH</button>
     </div>
 
     <footer class="foot">
@@ -1520,6 +1522,14 @@ function endBoard(s, sorted, why){
   s.results.push({ level:s.level, sorted, why, bonus, moves, par:s.par });
   s.sel=-1; s.advance=sorted; s.beat='clear'; s.beatT=CLEAR_MS;
 }
+/* FINISH HERE (15 Dec, Player Experience): once one board is sorted the player may end the run with what they have —
+   mid-board or on a board-sorted card. Boards and score stay as earned; a board being played is logged as not sorted;
+   no time bonus (that is only for all five), so stopping never scores more than playing on. Never on the last board's
+   card: that run is already won. */
+const canStop = s => s.phase==='play' && s.dealt && s.boards>=1 && !s.stopped && !(s.beat==='clear' && (s.level>=LEVELS.length-1 || !s.advance));
+function stop(s){ if (!canStop(s)) return { ok:false };
+  if (s.beat==='') s.results.push({ level:s.level, sorted:false, why:'stopped', bonus:0, moves:s.hist.length, par:s.par });
+  s.stopped=true; s.advance=false; s.sel=-1; s.beat='clear'; s.beatT=0; return { ok:true }; }
 function stepGame(s, dtMs){
   const ev = {};
   if (s.phase!=='play') return ev;
@@ -1563,7 +1573,7 @@ const shareSecrets = s => { const out=new Set(), top=s.dealt ? s.level : s.level
 const HEADLESS = (typeof document === 'undefined');
 if(HEADLESS){
   module.exports = { CFG, RUN, CAP, EMPTY, RUN_MS, LEVELS, PARTS, BOARDS, CLEAR_MS, BOARD_PTS, PAR_PTS,
-    newRun, stepGame, tap, pour, undo, restartBoard, next, canPour, isSorted, parseBoard, boardBonus, rng32, shareResult, shareSecrets };
+    newRun, stepGame, tap, pour, undo, restartBoard, next, canStop, stop, canPour, isSorted, parseBoard, boardBonus, rng32, shareResult, shareSecrets };
 }
 
 /* ======================= DOM / RENDER / INPUT (browser) =================== */
@@ -1617,6 +1627,7 @@ if(!HEADLESS){
   /* moves across the boards sorted (what the board ranks a clean sorter by) */
   function totalMoves(){ return s.results.filter(r=>r.sorted).reduce((a,r)=>a+r.moves,0); }
   function verdict(){ if (s.won) return 'ALL '+LEVELS.length+' BOARDS SORTED';
+    if (s.stopped) return s.boards+(s.boards===1 ? ' BOARD' : ' BOARDS')+' SORTED!';
     const r=s.results[s.results.length-1]; if (!r) return 'GAME OVER';
     return 'OUT OF TIME ON '+LEVELS[r.level].name; }
   function showOver(){ window.FB_OUTRO = { won:s.won };
@@ -1631,7 +1642,9 @@ if(!HEADLESS){
 
   // ---- HUD (the chassis row is hidden: the score lives in the canvas strip) ----
   const elScore=document.getElementById('score'), elStat1=document.getElementById('stat1');
-  function syncHUD(){ elScore.textContent=pad(s.score,6); elStat1.textContent=mmss(s.runLeft); }
+  const bf=document.getElementById('btnFinish'), FIN='\u{1F3C1} FINISH';
+  function syncHUD(){ elScore.textContent=pad(s.score,6); elStat1.textContent=mmss(s.runLeft);
+    if (bf){ const can=active && canStop(s); if (bf.hidden===can) bf.hidden=!can; if (!can && ui.finishArm){ ui.finishArm=0; bf.textContent=FIN; } } }
 
   /* ======================= LAYOUT ======================= */
   /* rows of at most five trays, so a tray stays a thumb wide on a phone */
@@ -1776,6 +1789,11 @@ if(!HEADLESS){
     if (e.key==='z'||e.key==='Z'||e.key==='Backspace'){ if (undo(s).ok) blip(420,0.05); e.preventDefault(); return; }
   });
   const bu=document.getElementById('btnUndo'), br=document.getElementById('btnReset');
+  /* FINISH: two taps, so a stray thumb never ends a run — the first asks, the second ends it */
+  if (bf) bf.addEventListener('click', ()=>{ if (!active || !canStop(s) || rulesO.classList.contains('show')) return;
+    if (!ui.finishArm){ ui.finishArm=1; bf.textContent='TAP AGAIN TO FINISH'; blip(520,0.05);
+      setTimeout(()=>{ if (ui.finishArm){ ui.finishArm=0; bf.textContent=FIN; } }, 3000); return; }
+    ui.finishArm=0; bf.textContent=FIN; if (stop(s).ok) blip(760,0.15); });
   if (bu) bu.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } if (canAct() && undo(s).ok) blip(420,0.05); });
   if (br) br.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } if (canAct() && restartBoard(s).ok){ blip(300,0.08); say(s,'Trays back as they started — the clock keeps running',1600); } });
 
@@ -3256,7 +3274,7 @@ var FB_FAMILY_CODEC = (function(){
        site.js todayOf) — or the next one when today's is THIS game. Tagged ?from=site-outro so the report shows what it
        brought. Never above or instead of replay: the run's own hook stays first. SIX is generated from
        website/data/games.json by apply-outro.js and checked by sweep (a starter change = re-apply the roster). */
-    var SIX = [/*FB-SIX*/{ n:"HOPBOT", u:"https://hop.finnstergram.com" }, { n:"LINKBOT", u:"https://linkbot.finnstergram.com" }, { n:"Bot Smash", u:"https://smash.finnstergram.com" }, { n:"BOTWORD", u:"https://botword.finnstergram.com" }, { n:"Bot Jumper", u:"https://jump.finnstergram.com" }, { n:"SUMBOT", u:"https://sumbot.finnstergram.com" }/*/FB-SIX*/];
+    var SIX = [/*FB-SIX*/{ n:"SUMBOT", u:"https://sumbot.finnstergram.com" }, { n:"RAREBOT", u:"https://rarebot.finnstergram.com" }, { n:"FLAGBOT", u:"https://flagbot.finnstergram.com" }, { n:"TONBOT", u:"https://tonbot.finnstergram.com" }, { n:"SORTBOT", u:"https://sortbot.finnstergram.com" }, { n:"GROUPBOT", u:"https://groupbot.finnstergram.com" }/*/FB-SIX*/];
     var next = (function(){
       try{ var here = String(location.hostname || ''), d = Math.floor(Date.now() / 864e5);
         for(var k = 0; k < SIX.length; k++){ var g = SIX[(d + k) % SIX.length];
